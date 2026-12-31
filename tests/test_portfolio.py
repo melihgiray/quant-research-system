@@ -175,3 +175,33 @@ def test_volatility_target_is_causal():
     # Scaler is lagged, so day t depends only on returns through t-1; days up to
     # 400 use the untouched history and the scaled return equals raw*scaler there.
     pd.testing.assert_series_equal(base.iloc[:400], after.iloc[:400])
+
+
+@pytest.mark.parametrize("allocate", [
+    inverse_vol_allocations,
+    lambda s: hrp_allocations(s, lookback=63, refit_every=1),
+    lambda s: erc_allocations(s, lookback=63, refit_every=1),
+])
+def test_a_sleeve_that_stopped_trading_gets_no_capital(allocate):
+    rng = np.random.default_rng(3)
+    idx = pd.bdate_range("2020-01-01", periods=400)
+    sleeves = {name: pd.Series(rng.normal(0, 0.01, 400), index=idx) for name in ("a", "b", "idle")}
+    sleeves["idle"].iloc[200:] = 0.0
+    alloc = allocate(sleeves)
+    # Once the whole trailing window is flat, rolling std is tiny but not zero.
+    after = alloc.iloc[270:]
+    assert (after["idle"] == 0.0).all()
+    assert np.allclose(after.sum(axis=1), 1.0)
+
+
+def test_inverse_vol_ignores_rolling_std_rounding_residue():
+    # On some inputs pandas returns ~1e-10, not 0, for a flat window that follows
+    # a live one. Which inputs depends on rounding, so try many.
+    idx = pd.bdate_range("2020-01-01", periods=400)
+    for seed in range(50):
+        rng = np.random.default_rng(seed)
+        idle = pd.Series(rng.normal(0, 0.01, 400), index=idx)
+        idle.iloc[200:] = 0.0
+        live = pd.Series(rng.normal(0, 0.01, 400), index=idx)
+        alloc = inverse_vol_allocations({"live": live, "idle": idle}, lookback=63)
+        assert (alloc["idle"].iloc[270:] == 0.0).all(), f"seed {seed}"

@@ -59,11 +59,23 @@ def combine_weights(weights_by_sleeve: Dict[str, pd.DataFrame],
     return combined
 
 
+# Daily vol below this is an idle sleeve, not a calm one. It cannot be an exact
+# zero test: pandas computes rolling std incrementally, so a flat window that
+# follows a live one can come out near 1e-10 instead of 0, and 1/vol then hands
+# an idle sleeve essentially all of the capital.
+IDLE_VOL = 1e-8
+
+
 def _sleeve_frame(sleeve_returns: Dict[str, pd.Series]) -> pd.DataFrame:
     """Align a dict of sleeve return series into one date x sleeve frame."""
     if not sleeve_returns:
         raise ValueError("need at least one sleeve")
     return pd.DataFrame(dict(sleeve_returns)).sort_index()
+
+
+def _active(window: pd.DataFrame) -> pd.DataFrame:
+    """The sleeves that traded in the window. An idle one has no risk to budget."""
+    return window.loc[:, window.std() > IDLE_VOL]
 
 
 def inverse_vol_allocations(sleeve_returns: Dict[str, pd.Series],
@@ -89,12 +101,13 @@ def inverse_vol_allocations(sleeve_returns: Dict[str, pd.Series],
     -------
     pd.DataFrame
         Allocations (date x sleeve). Each row sums to 1 over the sleeves with a
-        usable vol estimate that day; a sleeve still warming up gets 0 and the
-        rest are renormalised. Rows before any sleeve warms up are all 0.
+        usable vol estimate that day; a sleeve that is still warming up, or that
+        has not traded in the window, gets 0 and the rest are renormalised. Rows
+        before any sleeve warms up are all 0.
     """
     frame = _sleeve_frame(sleeve_returns)
     vol = frame.rolling(lookback, min_periods=min_periods).std().shift(1)
-    inv = 1.0 / vol.where(vol > 0)                      # NaN where vol missing/zero
+    inv = 1.0 / vol.where(vol > IDLE_VOL)               # NaN where vol missing or idle
     alloc = inv.div(inv.sum(axis=1), axis=0)            # normalise over available sleeves
     return alloc.fillna(0.0)
 
@@ -124,7 +137,7 @@ def hrp_allocations(sleeve_returns: Dict[str, pd.Series],
             window = frame.iloc[max(0, pos - lookback):pos].dropna()   # data strictly before pos
             if window.shape[0] >= 20 and window.shape[1] == frame.shape[1]:
                 try:
-                    last = hrp_weights(window)
+                    last = hrp_weights(_active(window))
                 except Exception:
                     pass                                               # keep prior weights on failure
         if last is not None:
@@ -155,7 +168,7 @@ def erc_allocations(sleeve_returns: Dict[str, pd.Series],
             window = frame.iloc[max(0, pos - lookback):pos].dropna()
             if window.shape[0] >= 20 and window.shape[1] == frame.shape[1]:
                 try:
-                    last = erc_weights(window.cov())
+                    last = erc_weights(_active(window).cov())
                 except Exception:
                     pass
         if last is not None:
