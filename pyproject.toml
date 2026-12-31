@@ -37,4 +37,6 @@ include = ["quant_system*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Tests import helpers from scripts/, which is not an installed package.
+pythonpath = ["."]
 filterwarnings = ["ignore"]
