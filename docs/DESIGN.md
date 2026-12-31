@@ -32,7 +32,7 @@ term sized to capital, and `backtest/capacity.py` sweeps that cost against
 capital so a strategy that only works at toy size is exposed as such. The
 headline tables are all net of these frictions. The interesting output is
 usually how much of an apparent edge the costs eat: the ML sleeve's raw signal,
-for instance, is undone by its own 112x turnover, and that is reported as the
+for instance, is undone by its own 110x turnover, and that is reported as the
 finding rather than hidden.
 
 ## Guarding against overfitting and multiple testing
@@ -88,3 +88,24 @@ It does not connect to a broker, it does not trade, and it makes no claim that
 any strategy here is profitable after costs. Several are not, and that is stated
 plainly. The value is the measurement apparatus and the honesty of what it
 reports, which is the thing worth showing.
+
+## A few design choices
+
+The one-day lag. A signal formed at the close of day T is only allowed to earn day
+T+1's return. The engine does this with a single `weights.shift(1)` rather than
+scattering shifts through every signal, where one is easy to forget. Centralizing
+it means there is exactly one place to get right and one place to test.
+
+Square-root costs. Market impact grows with the square root of how much you trade
+relative to daily volume, not linearly. Liquidity refills as you go, so the
+marginal share is cheaper than the first. The practical consequence is that cost
+depends on capital, which is what the capacity estimate uses.
+
+The HMM is for looking, not sizing. The regime HMM decodes with Viterbi, which
+reads the whole series including the future, so its labels are not safe to trade
+on. Sizing runs off a causal volatility-ratio rule instead, and the HMM only feeds
+the regime chart.
+
+Synthetic data is honest about itself. The generated data has no real edge baked
+in, so the strategies score near zero on it. That is the point. It exercises the
+plumbing without pretending to be a result.
