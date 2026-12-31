@@ -150,7 +150,7 @@ def _load_real(tickers, start, end, cache_dir, verbose):
     to_fetch = []
     for t in tickers:
         cached = _read_cache(cache_dir, t)
-        if cached is not None and cached.index.min() <= start_ts and cached.index.max() >= end_ts:
+        if cached is not None and _cache_covers(cached, start_ts, end_ts):
             sl = cached.loc[start_ts:end_ts]
             closes[t], volumes[t] = sl["close"], sl["volume"]
             if "open" in sl.columns:
@@ -166,7 +166,7 @@ def _load_real(tickers, start, end, cache_dir, verbose):
             df = fetched.get(t)
             if df is None or df.empty:
                 continue
-            _write_cache(cache_dir, t, df)
+            _write_cache(cache_dir, t, _stamp_request(df, start_ts, end_ts))
             sl = df.loc[start_ts:end_ts]
             closes[t], volumes[t] = sl["close"], sl["volume"]
             if "open" in sl.columns:
@@ -178,6 +178,34 @@ def _load_real(tickers, start, end, cache_dir, verbose):
     close = pd.DataFrame(closes).sort_index()
     volume = pd.DataFrame(volumes).reindex_like(close)
     return close, volume, opens
+
+
+def _today() -> pd.Timestamp:
+    return pd.Timestamp.now().normalize()
+
+
+def _stamp_request(df, start_ts, end_ts) -> pd.DataFrame:
+    """Record which date range a cached file answers for.
+
+    The dates in the file cannot say this. A request starting on 1 January comes
+    back starting on the first trading day, and yfinance's ``end`` is exclusive,
+    so comparing first and last rows with the request always looks "short" and
+    refetches everything on every run. A range that runs past today is only
+    complete up to today.
+    """
+    df = df.copy()
+    df.attrs["covers"] = [str(start_ts.date()), str(min(end_ts, _today()).date())]
+    return df
+
+
+def _cache_covers(cached, start_ts, end_ts) -> bool:
+    if cached.index.min() <= start_ts and cached.index.max() >= end_ts:
+        return True
+    covers = cached.attrs.get("covers")
+    if not covers:
+        return False
+    return (pd.Timestamp(covers[0]) <= start_ts
+            and pd.Timestamp(covers[1]) >= min(end_ts, _today()))
 
 
 def _read_cache(cache_dir, ticker) -> Optional[pd.DataFrame]:

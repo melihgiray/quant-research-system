@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.96.0
+
+- Fixed sleeve allocation when a sleeve is not trading. Rolling volatility over a
+  flat stretch can come back as a rounding residue near 1e-11 instead of zero, and
+  inverse-vol then gave the idle sleeve nearly the whole book. HRP and ERC had the
+  same weakness. The published +0.23 (inverse-vol) and +0.28 (HRP) blend Sharpes
+  came from this bug and are withdrawn.
+- Fixed the price cache, which never recognised a repeated request when the range
+  began or ended on a non-trading day, so each results script downloaded its own
+  prices. All strategy tables now share one download.
+- Added `scripts/ml_sensitivity.py`. Price noise of one part in a million moves the
+  ML sleeve's Sharpe between -1.11 and -0.52, so its second decimal is not
+  meaningful.
+- Rebuilt every strategy table, and split the README into a one-page summary with
+  the detail in docs/RESULTS.md and docs/COMPONENTS.md.
+
 ## 0.95.0
 
 - Added a factor-data validation gate for replication inputs. The Ken French
